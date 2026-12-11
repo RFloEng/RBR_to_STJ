@@ -449,10 +449,13 @@ def build_col(points) -> bytes:
 
 def build_classic_stage(folder: Path, offset: float = 0.0, with_rsf: bool = True, letters=("M",),
                         night_differs: bool = True, translate=(0.0, 0.0), mirror: bool = False,
-                        same_mat_entries: bool = False, step: float = 20.0) -> StageInfo:
+                        same_mat_entries: bool = False, step: float = 20.0, reverse_line: bool = False) -> StageInfo:
     """Write track-101_<L>.{trk,dls,col,mat,fnc,lbs,ini} (+ Tracks101.ini, TrackSettings101.ini) into `folder`."""
     folder.mkdir(parents=True, exist_ok=True)
     pts = [(x + translate[0], (-y if mirror else y) + translate[1], z) for x, y, z in centreline(step)]
+    ground = pts                              # the collision mesh is built on the stage's own centreline
+    if reverse_line:                          # a reverse stage: the same ground, the line run the other way
+        pts = pts[::-1]
     tans = tangents(pts)
     dist = stored_distance(pts, offset)
     length = dist[-1]
@@ -493,7 +496,7 @@ def build_classic_stage(folder: Path, offset: float = 0.0, with_rsf: bool = True
         (folder / f"{stem}.trk").write_bytes(write_trk(list(zip(pts, tans, dist)), meshes))
         (folder / f"{stem}.dls").write_bytes(write_dls(keys, [trig], sphere=[(100.0, 0.0, 1.0, 5.0)],
                                                        named=[("start_animation2", 7)], extra_sets=("Camera",)))
-        col = build_col(pts)
+        col = build_col(ground)
         mat = write_mat(mat_entries(), tail=b"CMAP\0\0\0\0")
         if same_mat_entries:
             e0 = mat_entries()[3][1]

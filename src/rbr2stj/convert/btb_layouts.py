@@ -72,19 +72,22 @@ def _rotate_min(corners: tuple) -> tuple:
 
 
 def triangle_keys(mesh: CollisionMesh) -> list[tuple]:
-    st = mesh.states[0]
+    """One key per face; the surfaces at every corner count in every surface state (BTB has one, classic nine)."""
     pts = [tuple(round(c, 4) for c in p) for p in mesh.points]
     keys = []
     for i, face in enumerate(mesh.faces):
         corners = []
         for k, v in enumerate(face):
-            wa, wb = st.weights[3 * i + k]
-            w: dict = {}
-            for layer, x in zip(st.layers[i], (wa, wb, 1.0 - wa - wb)):
-                if x > _ZERO:
-                    sid = st.palette[layer]
-                    w[sid] = w.get(sid, 0.0) + x
-            corners.append((pts[v], tuple(sorted((s, round(x, 4)) for s, x in w.items()))))
+            per_state = []
+            for st in mesh.states:
+                wa, wb = st.weights[3 * i + k]
+                w: dict = {}
+                for layer, x in zip(st.layers[i], (wa, wb, 1.0 - wa - wb)):
+                    if x > _ZERO:
+                        sid = st.palette[layer]
+                        w[sid] = w.get(sid, 0.0) + x
+                per_state.append(tuple(sorted((s, round(x, 4)) for s, x in w.items())))
+            corners.append((pts[v], tuple(per_state)))
         keys.append(_rotate_min(tuple(corners)))
     return keys
 
@@ -258,6 +261,7 @@ class Merge:
     visual: dict[str, list] = field(default_factory=dict)
     box_protos: list = field(default_factory=list)
     box_sets: list = field(default_factory=list)
+    lbs: dict = field(default_factory=dict)         # classic: `.lbs` geometry blocks per side
     stats: dict = field(default_factory=dict)
 
 

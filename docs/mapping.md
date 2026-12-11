@@ -217,10 +217,26 @@ not change:
 
 ## Reverse stages
 
-RSF stores a reverse as its own folder (same `.col`, own `.dls`/`.trk`/`.lbs`). The converter pairs it by name, checks the `.col` hash and
-that the line is the base line backwards, then writes a `layouts[]` entry: `direction: reverse` when the line matches point for point,
-else the stage's own `reference`; timing, pace notes (`race.pacenotes`), spawn and `edges` are the reverse stage's. Ground and meshes stay
-the base stage's.
+RSF stores a reverse as its own folder (own `.dls`, `.trk`, `.lbs`, and a `.col` that is the forward one or a rebuilt copy). The
+converter pairs it by name and checks the road the way BTB does (`btb_layouts.check_same_road`: line ends within 150 m, 99 % of the line within
+5 m, at least half of the ground triangles identical), then writes a `layouts[]` entry: `direction: reverse` when the line matches
+point for point, else the stage's own `reference`; timing, pace notes (`race.pacenotes`), spawn and `edges` are the reverse stage's.
+Ground, props and drawn geometry are split as for BTB, into common meshes and each direction's own (`*_forward`, and `*_reverse` as
+`layout_only`):
+
+| Part | Common mesh | Default layout only | `reverse` only |
+|---|---|---|---|
+| Ground (`.col`, all nine states) | `collision` | `collision_forward` | `collision_reverse` |
+| Props (`.trk`) | `props` (the models) | instance sets `with_mesh` | instance sets `with_mesh` |
+| Drawn geometry (`.lbs` blocks) | `visual`, `visual_lod1` | `visual_forward`, `visual_lod1_forward` | `visual_reverse`, `visual_lod1_reverse` |
+| Lanes, sky dome, reflection, water faces | | `visual_extras`, `visual_sky_dome`, ... | `visual_extras_reverse`, ... |
+
+A block is identical when its vertex data, render chunks and the content of every texture it uses are equal. Wind, interactive
+objects, water bodies, fences, marshals, animated objects and the global sky files exist once, from the forward stage; where the
+reverse stage's own differ it is said in `provenance.lost` and `layouts[].x_rbr.not_in_package`. A reverse whose ground was
+rebuilt (under half of the triangles identical) stays a separate package. A variant letter of such a package must have the same
+`.col`, `.mat`, `.trk`, `.lbs` and `.ini` as the base, and shares its meshes. `--no-layouts` keeps the folders apart. Of the eleven
+reverse pairs in `Maps`, seven with a rebuilt `.col` are encrypted by RallySimFans and are not converted.
 
 ### BTB: one package for both directions (STJ 0.4)
 

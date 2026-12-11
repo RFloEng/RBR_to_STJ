@@ -286,11 +286,186 @@ def _write_layout_meshes(stage: Stage, folder: Path, stem: str, opt: Options):
     return mesh_files, written
 
 
+def _write_extras(stage: Stage, folder: Path, stem: str, opt: Options, exporter, mesh_files: dict, written: list,
+                  side: str = "") -> list[str]:
+    """The classic `.lbs` parts that are not the stage geometry (lanes, sky, reflection, water faces) and the global sky
+    files. `side="reverse"`: the reverse stage's own parts of a two-direction package: `layout_only` meshes with a
+    `_reverse` id (its sky files, wind, animated objects and water body are the forward stage's). Returns the mesh ids."""
+    made: list[str] = []
+    suffix = f"_{side}" if side else ""
+    flag = {"layout_only": True} if side == "reverse" else {}
+    if stage.lbs_extras:
+        groups = [("visual_extras", {"lanes", "interactive", "clouds"}, {}),
+                  ("visual_sky_dome", {"sky"}, {}),
+                  ("visual_reflection", {"reflection"}, {"reflective": True}),
+                  ("visual_water", {"water"}, {})]
+        for mid, names, flags in groups:
+            items = [i for i in stage.lbs_extras if i.group in names]
+            if not items:
+                continue
+            rel = f"meshes/{stem}_{mid.split('visual_')[-1] if mid != 'visual_extras' else 'extras'}{suffix}.{_mesh_ext(opt, sum(len(i.indices) // 3 for i in items))}"
+            info = lbs_extras.write_extras(folder / rel, items, stage.texture_requests, stage.shift, exporter)
+            paths = info.pop("placement_paths", {})
+            mid = mid + suffix
+            stage.diagnostics.setdefault("visual_extras", {})[mid] = info
+            mesh_files.setdefault("extra", []).append({"id": mid, "uri": rel, "roles": ["visual"], **flags, **flag})
+            written.append(folder / rel)
+            made.append(mid)
+            if side == "reverse":
+                continue
+            if mid == "visual_extras":
+                mesh_files["interactive_paths"] = paths
+                if info.get("wind"):
+                    mesh_files["wind"] = {**info["wind"], "mesh_ref": mid}
+            if mid == "visual_water":
+                mesh_files["visual_water"] = mid
+    for fname, tex, items in ([] if side == "reverse" else stage.sky_files):
+        rel = f"meshes/{stem}_{fname.rsplit('.', 1)[0].lower()}.{_mesh_ext(opt, sum(len(i.indices) // 3 for i in items))}"
+        sky_exp = (textures.TextureExporter(stage.texture_source, folder / 'textures')
+                   if exporter is not None else None)
+        if sky_exp is not None:
+            sky_exp.done, sky_exp._names = exporter.done, exporter._names      # one shared texture folder and cache
+            sky_exp.failed = exporter.failed
+            sky_exp.report_borrowed = False
+        chosen = _chosen_sky(stage, fname, items)
+        stage.diagnostics.setdefault("sky_files", {})[fname] = lbs_extras.write_extras(
+            folder / rel, items, tex, (0.0, 0.0), sky_exp,
+            visible=lambda it, c=chosen: c is None or _stem(it.name) in c)
+        mesh_files.setdefault("extra", []).append({"id": rel.rsplit('/', 1)[-1].rsplit('.', 1)[0], "uri": rel,
+                                                    "roles": ["visual"]})
+        written.append(folder / rel)
+        made.append(rel.rsplit('/', 1)[-1].rsplit('.', 1)[0])
+    return made
+
+
+def _write_classic_layout_meshes(stage: Stage, folder: Path, stem: str, opt: Options):
+    """The mesh layers of a two-direction classic package: `<kind>` for what both directions share, `<kind>_forward` for the
+    default layout's own and `<kind>_reverse` (`layout_only`) for the reverse layout's. Lanes, sky and water faces are the
+    forward stage's (see convert.classic_layouts)."""
+    merge = stage.merge
+    rev = merge.reverse
+    mesh_files: dict = {"collisions": [], "extra": []}
+    written: list[Path] = []
+    ids: dict[str, list[str]] = {"common": [], "forward": [], "reverse": []}
+    inactive: set[str] = set()
+    exporters = {}
+    if stage.texture_source is not None and opt.textures:
+        exporters["forward"] = textures.TextureExporter(stage.texture_source, folder / "textures")
+        exporters["common"] = exporters["forward"]
+        if rev.texture_source is not None:
+            exporters["reverse"] = textures.TextureExporter(rev.texture_source, folder / "textures")
+            exporters["reverse"]._names = exporters["forward"]._names       # one folder: the same bytes share a file
+
+    def name(kind, side):
+        return kind if side == "common" else f"{kind}_{side}"
+
+    def add(side, mid, rel):
+        ids[side].append(mid)
+        written.append(folder / rel)
+        if side == "reverse":
+            inactive.add(rel)
+
+    def only(side):
+        return {"layout_only": True} if side == "reverse" else {}
+
+    for side in ids:
+        mesh = merge.collision.get(side)
+        if mesh is None:
+            continue
+        mid = name("collision", side)
+        rel = f"meshes/{stem}_{mid}.{_mesh_ext(opt, len(mesh.faces))}"
+        used = usd_mesh.write_collision(folder / rel, mesh)
+        mesh_files["collisions"].append((mid, rel, used, mesh, side == "reverse"))
+        add(side, mid, rel)
+
+    for side in ids:
+        blocks = merge.lbs.get(side)
+        if not blocks:
+            continue
+        source = rev if side == "reverse" else stage
+        exporter = exporters.get(side)
+        tris = sum(c.triangles for b in blocks for c in b.chunks if c.draw_list != 3)
+        kw = dict(shadow_requests=source.shadow_requests, specular_requests=source.specular_requests)
+        mid = name("visual", side)
+        rel = f"meshes/{stem}_{mid}.{_mesh_ext(opt, tris)}"
+        info = lbs_visual.write_lbs_visual(folder / rel, blocks, source.texture_requests, stage.shift, exporter, **kw)
+        stage.diagnostics[mid] = info
+        mesh_files["extra"].append({"id": mid, "uri": rel, "roles": ["visual"], **only(side), "baked": _baked(info)})
+        add(side, mid, rel)
+        far_tris = sum(c.triangles for b in blocks for c in b.chunks if c.draw_list == 3)
+        if far_tris:
+            lid = name("visual_lod1", side)
+            rel = f"meshes/{stem}_{lid}.{_mesh_ext(opt, far_tris)}"
+            far = lbs_visual.write_lbs_visual(folder / rel, blocks, source.texture_requests, stage.shift, exporter,
+                                              far=True, **kw)
+            stage.diagnostics[lid] = far
+            mesh_files["extra"].append({
+                "id": lid, "uri": rel, "roles": ["lod"], **only(side),
+                "lod": {"of": mid, "level": 1, "switch_distance": 600.0,
+                        "_est": True, "_note": "RBR draw list 3 (far); the switch distance is the ~600 m the game's "
+                                               "renderer is documented to use, not a stored value"},
+                "baked": _baked(far)})
+            add(side, lid, rel)
+
+    if merge.box_protos:
+        protos = [replace(p, transforms=[]) for p in merge.box_protos]
+        rel = f"meshes/{stem}_props.usda"
+        by_id = _prop_ids(protos)
+        mesh_files["props"] = (rel, usd_mesh.write_props(folder / rel, by_id))
+        mesh_files["box_props"] = protos
+        add("common", "props", rel)
+        anchors: dict = {"common": None}
+        for side in ("forward", "reverse"):
+            used = {i for i, s, _rows, _raw in merge.box_sets if s == side}
+            if not used:
+                continue
+            if ids[side]:                      # `with_mesh`: these placements exist when the side's own meshes do
+                anchors[side] = ids[side][0]
+                continue
+            mid = name("props", side)          # the direction differs in prop placements only: a layer to hang them on
+            rel = f"meshes/{stem}_{mid}.usda"
+            usd_mesh.write_props(folder / rel, {k: v for n, (k, v) in enumerate(by_id.items()) if n in used})
+            mesh_files["extra"].append({"id": mid, "uri": rel, "roles": ["collision"], **only(side)})
+            add(side, mid, rel)
+            anchors[side] = mid
+        mesh_files["box_sets"] = [(i, anchors[s], rows, raw) for i, s, rows, raw in merge.box_sets]
+
+    for mid in _write_extras(stage, folder, stem, opt, exporters.get("forward"), mesh_files, written):
+        # the forward lanes, sky dome and water faces belong to the default layout; the global sky files are shared
+        ids["forward" if mid.startswith("visual_") else "common"].append(mid)
+    before = len(written)
+    ids["reverse"] += _write_extras(rev, folder, stem, opt, exporters.get("reverse"), mesh_files, written, side="reverse")
+    inactive.update(str(w.relative_to(folder)).replace("\\", "/") for w in written[before:])
+    if exporters:
+        fwd = exporters["forward"]
+        back = exporters.get("reverse")
+        done = {v[0] for e in (fwd, back) if e for v in e.done.values() if v}
+        if done:
+            stage.diagnostics["textures"] = fwd.summary()
+            stage.x_rbr["texture_files"] = {k: v[0] for k, v in fwd.done.items() if v}
+            mesh_files["assets"] = _asset_manifest(folder, sorted(done), stage)
+        base_files = stage.x_rbr.get("texture_files", {})
+        other = {k: v[0] for k, v in back.done.items() if v and base_files.get(k) != v[0]} if back else {}
+        mesh_files["reverse_x"] = {"texture_files": other} if other else {}
+        if back and back.failed:
+            stage.diagnostics["textures_reverse"] = back.summary()
+    mesh_files["reverse_include"] = ids["common"] + ids["reverse"]
+    mesh_files["inactive"] = inactive
+    return mesh_files, written
+
+
 def _write_meshes(stage: Stage, folder: Path, stem: str, opt: Options, base: tuple[Stage, dict] | None = None):
     """Write the stage's mesh layers (reusing the base stage's when the source files are byte-identical, which
     answers PLAN open question 7 per stage); returns (`mesh_files` for build_document, layers written)."""
     if stage.merge is not None:
-        return _write_layout_meshes(stage, folder, stem, opt)
+        return (_write_classic_layout_meshes if stage.kind == "rbr-classic" else _write_layout_meshes)(stage, folder, stem, opt)
+    if base and base[0].merge is not None:
+        # the base is a two-direction package: a variant letter only changes the sky and light, and must share its meshes
+        if not _same(stage, base[0], "col", "mat", "trk", "lbs", "ini"):
+            raise Rbr2StjError(f"variant {stage.info.letter} has its own ground or geometry files, which cannot be combined "
+                               "with a two-direction package; convert it on its own or use --no-layouts")
+        stage.x_rbr["texture_files"] = base[0].x_rbr.get("texture_files", {})
+        return {k: base[1][k] for k in base[1] if k not in ("inactive", "reverse_include", "reverse_x")}, []
     mesh_files: dict = {}
     written: list[Path] = []
     exporter = (textures.TextureExporter(stage.texture_source, folder / 'textures')
@@ -360,42 +535,7 @@ def _write_meshes(stage: Stage, folder: Path, stem: str, opt: Options, base: tup
                                                    "renderer is documented to use, not a stored value"},
                     "baked": _baked(stage.diagnostics["visual_lod1"])})
                 written.append(folder / rel)
-    if stage.lbs_extras:
-        groups = [("visual_extras", {"lanes", "interactive", "clouds"}, {}),
-                  ("visual_sky_dome", {"sky"}, {}),
-                  ("visual_reflection", {"reflection"}, {"reflective": True}),
-                  ("visual_water", {"water"}, {})]
-        for mid, names, flags in groups:
-            items = [i for i in stage.lbs_extras if i.group in names]
-            if not items:
-                continue
-            rel = f"meshes/{stem}_{mid.split('visual_')[-1] if mid != 'visual_extras' else 'extras'}.{_mesh_ext(opt, sum(len(i.indices) // 3 for i in items))}"
-            info = lbs_extras.write_extras(folder / rel, items, stage.texture_requests, stage.shift, exporter)
-            paths = info.pop("placement_paths", {})
-            stage.diagnostics.setdefault("visual_extras", {})[mid] = info
-            mesh_files.setdefault("extra", []).append({"id": mid, "uri": rel, "roles": ["visual"], **flags})
-            written.append(folder / rel)
-            if mid == "visual_extras":
-                mesh_files["interactive_paths"] = paths
-                if info.get("wind"):
-                    mesh_files["wind"] = {**info["wind"], "mesh_ref": mid}
-            if mid == "visual_water":
-                mesh_files["visual_water"] = mid
-    for fname, tex, items in stage.sky_files:
-        rel = f"meshes/{stem}_{fname.rsplit('.', 1)[0].lower()}.{_mesh_ext(opt, sum(len(i.indices) // 3 for i in items))}"
-        sky_exp = (textures.TextureExporter(stage.texture_source, folder / 'textures')
-                   if exporter is not None else None)
-        if sky_exp is not None:
-            sky_exp.done, sky_exp._names = exporter.done, exporter._names      # one shared texture folder and cache
-            sky_exp.failed = exporter.failed
-            sky_exp.report_borrowed = False
-        chosen = _chosen_sky(stage, fname, items)
-        stage.diagnostics.setdefault("sky_files", {})[fname] = lbs_extras.write_extras(
-            folder / rel, items, tex, (0.0, 0.0), sky_exp,
-            visible=lambda it, c=chosen: c is None or _stem(it.name) in c)
-        mesh_files.setdefault("extra", []).append({"id": rel.rsplit('/', 1)[-1].rsplit('.', 1)[0], "uri": rel,
-                                                    "roles": ["visual"]})
-        written.append(folder / rel)
+    _write_extras(stage, folder, stem, opt, exporter, mesh_files, written)
     if exporter is not None and exporter.done:
         stage.diagnostics["textures"] = exporter.summary()
         stage.x_rbr["texture_files"] = {k: v[0] for k, v in exporter.done.items() if v}
@@ -458,6 +598,8 @@ def write_package(stages: list[Stage], out: Path, opt: Options | None = None, us
 
     for st, vm in zip(stages[1:], variants_meta):
         vstem = f"{stem}_{st.info.letter.lower()}"
+        if base.merge is not None:
+            st.layouts = base.layouts           # the reverse layout is part of the stage, whatever the variant
         v_files, v_written = _write_meshes(st, folder, vstem, opt, (base, mesh_files))
         vdoc = stj_doc.build_document(st, mesh_files=v_files, user_table=user_table, variants=all_variants,
                                       base_letter=base_letter, wx_ids=wx_ids)

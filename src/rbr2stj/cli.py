@@ -130,14 +130,17 @@ def run_classic(a) -> int:
 
 def _add_reverse_layouts(stage, path: Path, opt: Options) -> None:
     """A reverse stage found beside this one becomes a layout of the package (STJ 3.5)."""
-    from .convert.layouts import find_reverse_folders, reverse_layout
+    from .convert.classic_layouts import merge_classic_reverse
+    from .convert.layouts import find_reverse_folders
     folder = path if path.is_dir() else path.parent
     for rf in find_reverse_folders(folder):
-        lay, why = reverse_layout(stage, rf, opt)
-        if lay:
-            stage.layouts.append(lay)
-            n = len(lay.get("race", {}).get("pacenotes", {}).get("notes", []))
+        merge, why = merge_classic_reverse(stage, rf, opt)
+        if merge:
+            stage.merge = merge
+            n = len(stage.layouts[0].get("race", {}).get("pacenotes", {}).get("notes", []))
             print(f"layout 'reverse' <- {rf.name} ({n} pace notes)")
+            for what, c in merge.stats.items():
+                print(f"  {what}: {c['common']} common, {c['forward']} forward only, {c['reverse']} reverse only")
             break
         print(f"reverse stage kept separate: {why}")
 
