@@ -156,6 +156,8 @@ def convert_classic(path, opt: Options | None = None) -> Stage:
     sset, letters = stage_files.open_stage(path, opt.variant)
     lost: list[str] = []
     diag: dict = {}
+    if sset.unreadable:
+        lost.append("archive(s) that could not be opened and were skipped: " + ", ".join(sset.unreadable))
     raw = {ext: sset.read(ext, required=(ext in stage_files.REQUIRED)) for ext in
            ("trk", "dls", "col", "mat", "fnc", "lbs", "ini")}
     t = trk.parse(raw["trk"])
@@ -363,7 +365,7 @@ def _geometry(stage, t, raw, opt, sh, ref, lost, d):
                               cf.brake_wall.items)
             stage.edges += brake_wall_edges(w, ref)
     # props from .trk (3,0x16)
-    stage.props = _props(t, sh)
+    stage.props = _props(t, sh, lost)
     # fences
     if raw["fnc"]:
         ff = fnc.parse(raw["fnc"])
@@ -411,8 +413,9 @@ def _states(mf, tris, opt, stage, lost):
     return states
 
 
-def _props(t, sh):
+def _props(t, sh, lost=None):
     props = []
+    tilted = uneven = 0
     for m in t.meshes:
         kind = KIND_NAME.get(m.kind, f"kind{m.kind}")
         tf, raws = [], []
@@ -422,8 +425,16 @@ def _props(t, sh):
             x, y, z = sh(pl.position)
             tf.append((x, y, z, _yaw_from_quat(pl.quat), scale))
             raws.append({"key": pl.key, "scale": list(pl.scale), "quat": list(pl.quat)})
+            qx, qy, qz, qw = pl.quat
+            norm = math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw) or 1.0
+            tilted += math.hypot(qx / norm, qy / norm) > 0.02            # a turn about an axis other than Z (about 2 degrees)
+            uneven += max(pl.scale) - min(pl.scale) > 0.01 * max(abs(c) for c in pl.scale)
         faces = [(f[1], f[2], f[3]) for f in m.faces if max(f[1:]) < len(m.vertices)]
         props.append(Prop(kind, m.name, m.material, bool(m.dynamic), m.shape, list(m.vertices), faces, tf, raws))
+    if lost is not None and (tilted or uneven):
+        lost.append(f"{tilted} prop placement(s) are tilted (pitch or roll) and {uneven} have a different scale per axis; "
+                    "scenery instances carry only the heading and the mean scale (the stored quaternion and scale are in "
+                    "x_rbr.placements)")
     return props
 
 
@@ -442,7 +453,10 @@ def clamp_to_line(stage):
         if v is not None and v > end:
             moved.append({"what": f"timing.{name}", "stored": round(v, 3), "to": round(end, 3)})
             setattr(tm, name, end)
-    tm.splits = [x for x in tm.splits]
+    for i, v in enumerate(tm.splits):
+        if v > end:
+            moved.append({"what": f"timing.splits[{i}]", "stored": round(v, 3), "to": round(end, 3)})
+            tm.splits[i] = end
     if moved:
         stage.x_rbr["clamped_s"] = moved
         stage.lost.append(f"{len(moved)} s value(s) beyond the end of the driveline were clamped to it (stored values in x_rbr.clamped_s)")

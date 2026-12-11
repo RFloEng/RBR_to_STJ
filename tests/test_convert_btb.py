@@ -225,3 +225,10 @@ def test_cli_btb_and_info(btb_stage, tmp_path, capsys):
     assert rc == 0 and "synthetic_btb.usda" in out and "validate --strict: exit 0" in out
     assert cli.main(["info", str(btb_stage)]) == 0
     assert "BTB stage 'Synthetic BTB'" in capsys.readouterr().out
+
+
+def test_a_broken_textures_zip_is_reported(tmp_path):
+    folder = build.build_btb_stage(tmp_path / "broken")
+    (folder / "Textures.zip").write_bytes(b"this is not a zip archive")
+    st = convert_btb(folder)
+    assert any("Textures.zip is not a valid zip archive" in line for line in st.lost)

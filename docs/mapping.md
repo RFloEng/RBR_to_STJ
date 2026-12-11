@@ -203,6 +203,18 @@ Every conversion lists these in `_metadata.provenance.converted_from[].lost`; st
 Brake-wall drag coefficient (0.5), ford depth (0.15 m), prop masses, bendable stiffness, surface classes. No road width,
 road roughness, water depth or time of day is written. `docs/assumptions.md` records the decisions on assumed data.
 
+## Warnings of `validate --strict` that are the game's data
+
+Some classic stages pass the strict validator with warnings. They describe values the converter takes from the game and does
+not change:
+
+- `tangent length ... against a ... segment`: the game stores one tangent per segment and feeds it to the Hermite formula as
+  it is (reRBR `drive_line.rs`), so on some stages it is far from the segment's length. BTB tangents are of about unit length
+  and are scaled to the chord (`tangents_scaled_to_chord`); the stored values stay in `x_rbr.tangents_raw`.
+- `physical prop ... scaled by N`: a movable or bendable prop (the trees of `.trk` placements) is placed at the scale the
+  stage file gives, and its physics values are for scale 1. The scale is the game's; no mass is invented for it.
+- `note more than 50 m after the finish`: a pace note the stage places beyond its finish.
+
 ## Reverse stages
 
 RSF stores a reverse as its own folder (same `.col`, own `.dls`/`.trk`/`.lbs`). The converter pairs it by name, checks the `.col` hash and

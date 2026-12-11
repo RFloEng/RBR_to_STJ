@@ -417,3 +417,40 @@ def test_encrypted_member_inside_an_rbz_is_refused(tmp_path, classic_stage):
         z.writestr("track-101_M.col", b"\x01\xa0\x00\x00" + bytes(64))
     with pytest.raises(ProtectedFileError):
         convert_classic(d / "track-101_M.rbz")
+
+
+# ── review fixes: what used to be dropped without a word ─────────────────────
+
+def test_splits_beyond_the_line_are_clamped_like_the_other_times():
+    from rbr2stj.convert.classic import clamp_to_line
+    from rbr2stj.ir import Info, Line, Stage, Timing
+    st = Stage("rbr-classic", Info("x"), "x", Line([(0, 0, 0), (100, 0, 0)], None, [0, 100]), Timing(0, 90, 95, [50, 120]))
+    clamp_to_line(st)
+    assert st.timing.splits == [50, 100]
+    assert {"what": "timing.splits[1]", "stored": 120, "to": 100} in st.x_rbr["clamped_s"]
+
+
+def test_tilted_and_unevenly_scaled_props_are_declared():
+    from types import SimpleNamespace as NS
+    from rbr2stj.convert.classic import _props
+    h = math.sqrt(0.5)
+    placements = [NS(key=0, scale=(1, 1, 1), quat=(0, 0, 0, 1), position=(0, 0, 0)),
+                  NS(key=1, scale=(1, 1, 1), quat=(h, 0, 0, h), position=(1, 0, 0)),          # rolled 90 degrees
+                  NS(key=2, scale=(1, 2, 1), quat=(0, 0, 0, 1), position=(2, 0, 0))]
+    mesh = NS(kind=0, name="post", material=0, dynamic=0, shape=None, vertices=[(0, 0, 0)], faces=[], placements=placements)
+    lost: list = []
+    _props(NS(meshes=[mesh]), lambda p: p, lost)
+    assert len(lost) == 1 and "1 prop placement(s) are tilted" in lost[0] and "1 have a different scale" in lost[0]
+    clean: list = []
+    mesh.placements = placements[:1]
+    _props(NS(meshes=[mesh]), lambda p: p, clean)
+    assert clean == []
+
+
+def test_an_archive_that_cannot_be_opened_is_reported(tmp_path, classic_stage):
+    import shutil
+    d = tmp_path / "stage"
+    shutil.copytree(classic_stage.folder, d)
+    (d / "track-101_extra.rbz").write_bytes(b"this is not a zip archive")
+    st = convert_classic(d, Options(variant="M"))
+    assert any("track-101_extra.rbz" in line and "could not be opened" in line for line in st.lost)

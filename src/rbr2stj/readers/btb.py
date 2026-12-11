@@ -120,6 +120,7 @@ class BtbTrack:
     objects: list[BtbObject] = field(default_factory=list)
     objects_zip: zipfile.ZipFile | None = None
     textures: list[str] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)            # what could not be read; the converter reports it
 
     # -- zip access ---------------------------------------------------------
     def _zip_member(self, stem_ext: str) -> bytes | None:
@@ -315,5 +316,5 @@ def open_folder(folder: str | Path) -> BtbTrack:
             with zipfile.ZipFile(tz) as z:
                 t.textures = [i.filename for i in z.infolist() if not i.is_dir()]
         except zipfile.BadZipFile:
-            pass
+            t.problems.append(f"{tz.name} is not a valid zip archive: no texture is copied and the texture list is empty")
     return t

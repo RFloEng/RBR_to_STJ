@@ -43,6 +43,7 @@ class StageSet:
     track: str                      # "track-101"
     letter: str                     # "M"
     zips: list[zipfile.ZipFile] = field(default_factory=list)
+    unreadable: list[str] = field(default_factory=list)       # archives in the folder that could not be opened
 
     @property
     def stem(self) -> str:
@@ -125,11 +126,11 @@ def open_stage(path: str | Path, variant: str | None = None) -> tuple[StageSet, 
         if variant.upper() not in letters:
             raise Rbr2StjError(f"variant {variant.upper()} not found for {track} (have {', '.join(letters)})")
         letter = variant.upper()
-    zips = []
+    zips, unreadable = [], []
     for z in folder.iterdir():
         if z.suffix.lower() == ".rbz" and not z.stem.lower().endswith("_textures"):
             try:
                 zips.append(zipfile.ZipFile(z))
             except (zipfile.BadZipFile, OSError):
-                pass
-    return StageSet(folder, track, letter, zips), letters
+                unreadable.append(z.name)
+    return StageSet(folder, track, letter, zips, unreadable), letters

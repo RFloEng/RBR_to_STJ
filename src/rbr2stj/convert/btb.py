@@ -89,7 +89,7 @@ def convert_btb(path, opt: Options | None = None, shift: tuple | None = None) ->
     """`shift`: the x/y origin shift to use instead of the stage's own, so that two stages share coordinates."""
     opt = opt or Options()
     t = btb.open_folder(path)
-    lost: list[str] = []
+    lost: list[str] = list(t.problems)
     diag: dict = {}
 
     pts = [p.position for p in t.driveline]
