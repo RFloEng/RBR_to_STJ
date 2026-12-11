@@ -351,6 +351,7 @@ def _write_classic_layout_meshes(stage: Stage, folder: Path, stem: str, opt: Opt
     exporters = {}
     if stage.texture_source is not None and opt.textures:
         exporters["forward"] = textures.TextureExporter(stage.texture_source, folder / "textures")
+        exporters["forward"]._names = stage.texture_names
         exporters["common"] = exporters["forward"]
         if rev.texture_source is not None:
             exporters["reverse"] = textures.TextureExporter(rev.texture_source, folder / "textures")
@@ -454,7 +455,8 @@ def _write_classic_layout_meshes(stage: Stage, folder: Path, stem: str, opt: Opt
     return mesh_files, written
 
 
-def _write_meshes(stage: Stage, folder: Path, stem: str, opt: Options, base: tuple[Stage, dict] | None = None):
+def _write_meshes(stage: Stage, folder: Path, stem: str, opt: Options, base: tuple[Stage, dict] | None = None,
+                  names: dict | None = None):
     """Write the stage's mesh layers (reusing the base stage's when the source files are byte-identical, which
     answers PLAN open question 7 per stage); returns (`mesh_files` for build_document, layers written)."""
     if stage.merge is not None:
@@ -467,6 +469,8 @@ def _write_meshes(stage: Stage, folder: Path, stem: str, opt: Options, base: tup
     written: list[Path] = []
     exporter = (textures.TextureExporter(stage.texture_source, folder / 'textures')
                 if stage.texture_source is not None and opt.textures else None)
+    if exporter is not None:                       # a variant's textures never overwrite a file of another source
+        exporter._names = names if names is not None else stage.texture_names
     if stage.collision is not None:
         if base and _same(stage, base[0], "col", "mat") and "collision" in base[1]:
             mesh_files["collision"] = base[1]["collision"]
@@ -600,7 +604,7 @@ def write_package(stages: list[Stage], out: Path, opt: Options | None = None, us
             # a variant with the same files is the same package (and keeps the reverse layout); one with files of its own
             # is a single-direction stage whose meshes replace the package's, so it has no reverse layout
             st.layouts = base.layouts if shares else []
-        v_files, v_written = _write_meshes(st, folder, vstem, opt, (base, mesh_files) if shares else None)
+        v_files, v_written = _write_meshes(st, folder, vstem, opt, (base, mesh_files) if shares else None, base.texture_names)
         vdoc = stj_doc.build_document(st, mesh_files=v_files, user_table=user_table, variants=all_variants,
                                       base_letter=base_letter, wx_ids=wx_ids)
         vdoc.pop("variants", None)
