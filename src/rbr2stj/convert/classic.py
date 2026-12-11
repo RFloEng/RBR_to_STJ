@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+from pathlib import Path
 
 from .. import __version__
 from ..errors import FormatError, Rbr2StjError
@@ -202,6 +203,10 @@ def convert_classic(path, opt: Options | None = None) -> Stage:
         info.name = rsf.retail_name(sset.folder, number) or info.name
     if info.length_m is None:
         info.length_m = round(ref.length, 1)
+        stage_hint_length = "line"
+    else:
+        stage_hint_length = "rsf"
+    name_from = "rsf" if (rinfo and rinfo.name) else ("retail" if (not rinfo and info.name != sset.stem) else "stem")
 
     timing = Timing(
         start=None if mk.start is None else mk.start - off,
@@ -216,8 +221,18 @@ def convert_classic(path, opt: Options | None = None) -> Stage:
     stage = Stage(kind="rbr-classic", info=info, source=f"{sset.stem} ({sset.folder.name})", line=line, timing=timing,
                   raw_notes=raw_notes, lost=lost, diagnostics=diag)
     stage.origin_offset = origin
+    stage.info_from = {"name": name_from, "length": stage_hint_length, "surface": "rsf" if (rinfo and rinfo.surface) else None,
+                       "country": "rsf", "author": "rsf", "comment": "rsf"}
+    if rinfo:
+        stage.source_files.update({k: v for k, v in rinfo.files.items()})
+    elif maps_ini.exists():
+        stage.source_files["maps_tracks_ini"] = maps_ini
     _load_physics(stage, sset.folder, opt)
     stage.file_hashes = {k: _sha(v) for k, v in raw.items() if v is not None}
+    for k in raw:
+        p = sset.path_of(k) if raw[k] is not None else None
+        if p is not None:
+            stage.source_files["stage_ini" if k == "ini" else k] = p
     stage.x_rbr = {
         "track": sset.stem, "variant": sset.letter, "variants_available": letters, "chainage_offset": off,
         "tangents_raw": [list(map(lambda c: round(c, 6), tg)) for tg in line.tangents_raw],
@@ -309,6 +324,7 @@ def convert_classic(path, opt: Options | None = None) -> Stage:
                 hist[key] = hist.get(key, 0) + 1
         if hist:
             info.surface = max(hist, key=hist.get)
+            stage.info_from["surface"] = "collision"
             stage.diagnostics["primary_surface_from_collision"] = hist
     if stage.lbs_visual:
         far = sum(1 for b in stage.lbs_visual for c in b.chunks if c.draw_list == 3)
@@ -467,6 +483,9 @@ def _load_physics(stage, folder, opt):
     from ..readers import physics_lsp
     d = physics_lsp.find_dir(folder, opt.physics)
     stage.physics = physics_lsp.load(d) if d else None
+    if stage.physics:
+        for i, f in enumerate(stage.physics.get("files", [])):
+            stage.source_files["physics_lsp" if i == 0 else "tyres_lsp"] = Path(f)
     if stage.physics is None:
         stage.lost.append("no readable Physics/physics.lsp was found, so surfaces carry class and RBR id only (no grip numbers); "
                           "pass --physics <folder> or --surface-table")

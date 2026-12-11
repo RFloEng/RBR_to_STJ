@@ -15,6 +15,7 @@ document (spec §7.8), next to USD mesh layers, variant override layers and an e
 out/<name>/
   <name>.usda                  root layer + embedded STJ document
   <name>.stj.json              the same document as plain JSON
+  ledger.json                  where every value of the document comes from (checked after each run)
   meshes/<name>_collision.*    ground collision mesh with surface-map primvars (stj_surf_*)
   meshes/<name>_props.usda     collision shapes of cones, signs, bushes ... (classic) and box colliders (BTB)
   meshes/<name>_visual.*       visual geometry: BTB .x meshes (instanced) / classic .lbs render chunks
@@ -71,9 +72,11 @@ rbr2stj btb "C:/Games/RSF/RX_CONTENT/Tracks/Pirttikulma" -o out/pirttikulma
 rbr2stj info "C:/Games/RBR/Maps/track-54_M.col"
 ```
 
-Reverse stages: a sibling folder named like the stage plus `Reverse`/`Reversed`/`Rever` is folded in as a `layouts[]` entry
-(`reverse`) with its own timing, pace notes, start pose and edges, but only when its `.col` is byte-identical and its line runs the
-base line backwards; otherwise it stays a separate stage and the reason is printed. `--no-layouts` turns this off.
+Reverse stages: a sibling folder named like the stage plus `Reverse`/`Reversed`/`Rever` is folded into the package as the `reverse`
+layout (STJ 0.4) when its line runs the base line backwards and at least half of its ground triangles are identical: ground, props
+and drawn geometry identical in both are written once, each direction keeps its own in `layout_only` meshes, and the layout has its
+own timing, pace notes, start pose and edges. Otherwise it stays a separate stage and the reason is printed. `--no-layouts` turns this
+off.
 
 BTB: a sibling folder named like the stage plus `II`, `R`, `Reverse`, `Rever` or `Rev` (or the one given with `--reverse`),
 when it is the same road run the other way, goes into the same package as the `reverse` layout: what is identical in both is

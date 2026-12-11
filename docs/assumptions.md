@@ -27,4 +27,4 @@ STJ data that is not read from the game files (`assumed` in the sense of the rig
 
 Entries 13 and 14 were approved on 2026-11-26 and 2026-12-11.
 
-Not implemented: the per-value `ledger.json` and `check_ledger.py` of the skill (no decision yet).
+`ledger.json` (the per-value provenance of the rigorous-conversion rules) is written with every package; see `docs/mapping.md`, Ledger.

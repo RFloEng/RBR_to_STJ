@@ -51,6 +51,7 @@ class RsfInfo:
     country: str | None = None
     default_wetness: int | None = None
     animation_path: str | None = None
+    files: dict = field(default_factory=dict)       # ledger source id -> the file read
     weathers: list[WeatherRow] = field(default_factory=list)
 
 
@@ -88,6 +89,7 @@ def read_folder(folder: Path) -> RsfInfo | None:
     sid = int(sec.name[3:].strip())
     g = lambda k: ini.unquote(sec.get(k)) or None  # noqa: E731
     info = RsfInfo(sid)
+    info.files["tracks_ini"] = tracks
     info.name = g("StageName")
     tn = g("TrackName")
     info.track_name = tn.replace("\\", "/").rsplit("/", 1)[-1] if tn else None
@@ -105,6 +107,7 @@ def read_folder(folder: Path) -> RsfInfo | None:
     info.animation_path = g("AnimationPath")
     ts = in_dir(folder, f"TrackSettings{sid}.ini")
     if ts is not None:
+        info.files["settings_ini"] = ts
         for s in ini.parse(guard.read_file(ts)):
             row = parse_weather(sid, s.name)
             if row:

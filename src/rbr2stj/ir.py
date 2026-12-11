@@ -137,6 +137,8 @@ class Stage:
     marshals: dict | None = None                              # STJ `marshals` block (posts and vehicles from the .lbs scripted objects)
     physics: dict | None = None                                # readers.physics_lsp.load(): surface and tyre tables
     x_btb: dict = field(default_factory=dict)
+    source_files: dict = field(default_factory=dict)          # ledger source id -> the file on disk the values were read from
+    info_from: dict = field(default_factory=dict)             # track_info field -> where the converter took it from
     texture_names: dict = field(default_factory=dict)         # texture file name -> source: shared with the stage's variants
     origin_offset: tuple[float, float, float] | None = None
     sun_direction: tuple[float, float, float] | None = None

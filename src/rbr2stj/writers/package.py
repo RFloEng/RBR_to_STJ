@@ -74,6 +74,7 @@ class Package:
     usdz: Path | None = None
     validation: tuple[int, str] | None = None
     blend: tuple[int, str, Path | None] | None = None
+    ledger: tuple[Path, int, list[str]] | None = None      # ledger.json, its entries, problems found by the check
 
 
 def _baked(info: dict) -> dict:
@@ -625,6 +626,12 @@ def write_package(stages: list[Stage], out: Path, opt: Options | None = None, us
 
     pkg.json_path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     pkg.files.append(pkg.json_path)
+    from .. import ledger
+    led, unexplained = ledger.build(doc, base)
+    problems = [f"no rule explains {p}" for p in unexplained] + ledger.check(doc, led)
+    ledger.write(folder / "ledger.json", led)
+    pkg.files.append(folder / "ledger.json")
+    pkg.ledger = (folder / "ledger.json", len(led["entries"]), problems)
 
     tools = find_stj_tools()
     if usdz:

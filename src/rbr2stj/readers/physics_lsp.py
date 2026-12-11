@@ -69,7 +69,8 @@ def load(physics_dir: Path) -> dict | None:
         if tyres:
             break
     return {"source": f"{Path(physics_dir).name}/physics.lsp" + (f", {t.parent.name}/tyres.lsp" if tyres else ""),
-            "surfaces": surfaces, "tyres": tyres}
+            "surfaces": surfaces, "tyres": tyres, "dir": str(physics_dir),
+            "files": [str(f)] + ([str(t)] if tyres else [])}
 
 
 def find_dir(stage_folder: Path, explicit: Path | None = None) -> Path | None:

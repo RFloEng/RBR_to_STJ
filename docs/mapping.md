@@ -261,3 +261,16 @@ orientation USD stores in half precision. Textures with equal bytes are written 
 suffix. The document declares STJ 0.4, `_metadata.provenance.converted_from` has one entry per source folder, the root USD
 layer keeps the `*_reverse` prims inactive and the `.blend` hides their collections. BTB coordinates of the reverse folder
 use the forward folder's origin shift.
+
+## Ledger
+
+Every package carries `ledger.json`: the source files (path and SHA-256) and one entry per kind of value of the STJ document,
+with its origin: `extracted` (read as stored: source file and locator), `derived` (computed: from what, by which formula),
+`assumed` (a rule of ours the user approved: the row of `docs/assumptions.md`) or `tool` (written by the converter). The entries
+come from the rule table in `src/rbr2stj/ledger.py`; an entry's pointer uses `*` for an array index or a table key, and a
+verbatim `x_rbr` / `x_btb` block or a numeric array is one value. `rbr2stj` runs the coverage test after every package (every
+value covered, every entry used, every source present) and prints the result; `tools/check_ledger.py` of the rigorous-conversion
+skill gives the same answer and also re-hashes the sources. Values of the variant layers are patches of the base document and
+are not listed. `x_rbr` mixes raw stage values with the converter's own diagnostics, so it is one `tool` entry that says so; the
+ledger does not separate them. A two-direction package lists the reverse stage's files as `rev_<id>` and uses them for the
+layout's values.

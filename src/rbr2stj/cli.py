@@ -91,6 +91,11 @@ def _report(pkg, stages, validate: bool):
     if "pacenotes" in d:
         pn = d["pacenotes"]
         print(f"notes: {pn['count']}; left/right vs geometry {pn['direction_vs_geometry']}")
+    if getattr(pkg, "ledger", None):
+        path, n, problems = pkg.ledger
+        print(f"ledger: {n} entries" + (f", {len(problems)} problem(s)" if problems else ", every value has provenance"))
+        for p in problems[:10]:
+            print(f"  LEDGER {p}")
     if getattr(pkg, "blend", None):
         code, text, path = pkg.blend
         print(f"blend: {path.name if path else 'not written'} (exit {code})" if code != -1 else text)

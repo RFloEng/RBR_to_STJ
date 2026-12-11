@@ -153,6 +153,16 @@ def convert_btb(path, opt: Options | None = None, shift: tuple | None = None) ->
     stage.shift = (ox, oy)
     folder = t.folder
     stage.file_hashes = {"ini": hashlib.sha256((folder / "driveline.ini").read_bytes()).hexdigest()}
+    from ..readers.stage_files import in_dir as _in
+    for sid, fname in (("track_ini", "track.ini"), ("driveline_ini", "driveline.ini"), ("pacenotes_ini", "pacenotes.ini"),
+                       ("spawn_ini", "spawn.ini"), ("settings_ini", "settings.ini"), ("mat_ini", "mat.ini"),
+                       ("materials_ini", "materials.ini"), ("objectlist_ini", "objectlist.ini"),
+                       ("objects_zip", "Objects.zip"), ("textures_zip", "Textures.zip")):
+        p = _in(folder, fname)
+        if p is not None and p.is_file():
+            stage.source_files[sid] = p
+    stage.info_from = {"name": "track_ini", "length": "line", "surface": "track_ini", "country": "track_ini",
+                       "author": "track_ini", "comment": "track_ini"}
     stage.x_rbr = {"track": t.folder.name, "chainage_offset": off,
                    "tangents_raw": [[round(c, 6) for c in tg] for tg in line.tangents_raw],
                    "physics": t.physics, "splashscreen": t.splashscreen, "date": t.date, "version": t.version,

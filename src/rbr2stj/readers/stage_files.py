@@ -62,6 +62,18 @@ class StageSet:
             raise Rbr2StjError(f"{name}: not found in {self.folder}")
         return None
 
+    def path_of(self, ext: str) -> Path | None:
+        """The file on disk that holds `<stem>.<ext>`: the loose file, else the archive that has it."""
+        name = f"{self.stem}.{ext}"
+        p = in_dir(self.folder, name)
+        if p is not None and p.is_file():
+            return p
+        for z in self.zips:
+            for info in z.infolist():
+                if info.filename.replace("\\", "/").rsplit("/", 1)[-1].lower() == name.lower():
+                    return Path(z.filename)
+        return None
+
     def has(self, ext: str) -> bool:
         try:
             return self.read(ext, required=False) is not None
