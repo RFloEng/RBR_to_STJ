@@ -460,10 +460,7 @@ def _write_meshes(stage: Stage, folder: Path, stem: str, opt: Options, base: tup
     if stage.merge is not None:
         return (_write_classic_layout_meshes if stage.kind == "rbr-classic" else _write_layout_meshes)(stage, folder, stem, opt)
     if base and base[0].merge is not None:
-        # the base is a two-direction package: a variant letter only changes the sky and light, and must share its meshes
-        if not _same(stage, base[0], "col", "mat", "trk", "lbs", "ini"):
-            raise Rbr2StjError(f"variant {stage.info.letter} has its own ground or geometry files, which cannot be combined "
-                               "with a two-direction package; convert it on its own or use --no-layouts")
+        # the base is a two-direction package and this variant has the same files: it shares the package's meshes
         stage.x_rbr["texture_files"] = base[0].x_rbr.get("texture_files", {})
         return {k: base[1][k] for k in base[1] if k not in ("inactive", "reverse_include", "reverse_x")}, []
     mesh_files: dict = {}
@@ -598,9 +595,12 @@ def write_package(stages: list[Stage], out: Path, opt: Options | None = None, us
 
     for st, vm in zip(stages[1:], variants_meta):
         vstem = f"{stem}_{st.info.letter.lower()}"
+        shares = base.merge is None or _same(st, base, "col", "mat", "trk", "lbs", "ini")
         if base.merge is not None:
-            st.layouts = base.layouts           # the reverse layout is part of the stage, whatever the variant
-        v_files, v_written = _write_meshes(st, folder, vstem, opt, (base, mesh_files))
+            # a variant with the same files is the same package (and keeps the reverse layout); one with files of its own
+            # is a single-direction stage whose meshes replace the package's, so it has no reverse layout
+            st.layouts = base.layouts if shares else []
+        v_files, v_written = _write_meshes(st, folder, vstem, opt, (base, mesh_files) if shares else None)
         vdoc = stj_doc.build_document(st, mesh_files=v_files, user_table=user_table, variants=all_variants,
                                       base_letter=base_letter, wx_ids=wx_ids)
         vdoc.pop("variants", None)

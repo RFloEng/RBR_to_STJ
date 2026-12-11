@@ -80,3 +80,18 @@ def test_variants_of_a_merged_package_share_its_meshes(tmp_path):
     base.merge = merge
     pkg = package.write_package([base, other], tmp_path / "out", opt, validate=False)
     assert pkg.json_path.exists()
+
+
+def test_a_variant_with_files_of_its_own_is_a_single_direction_stage(tmp_path):
+    maps = tmp_path / "maps"
+    build.build_classic_stage(maps / "101-Test Stage", letters=("M", "N"))             # N has a .mat of its own
+    build.build_classic_stage(maps / "102-Test Stage Reverse", letters=("M", "N"), reverse_line=True)
+    opt = Options(variant="M")
+    base = convert_classic(maps / "101-Test Stage", opt)
+    other = convert_classic(maps / "101-Test Stage", Options(variant="N"))
+    base.merge, why = merge_classic_reverse(base, maps / "102-Test Stage Reverse", opt)
+    assert why is None
+    pkg = package.write_package([base, other], tmp_path / "out", opt, validate=False)
+    doc = json.loads(pkg.json_path.read_text(encoding="utf-8"))
+    assert doc["layouts"][0]["id"] == "reverse"
+    assert (tmp_path / "out" / "test_stage_n.usda").exists()                     # the variant layer was written
